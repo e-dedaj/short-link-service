@@ -22,8 +22,8 @@ def valid_url(url):
         return False
     try:
         p = urlparse(url)
-        p.port  # ValueError nëse porti është i pavlefshëm
-        (p.hostname or "").encode("idna")  # ValueError nëse host-i është i pavlefshëm
+        p.port  # raises ValueError if the port is invalid
+        (p.hostname or "").encode("idna")  # raises ValueError if the host is invalid
         return p.scheme in ("http", "https") and bool(p.hostname)
     except ValueError:
         return False
@@ -33,16 +33,20 @@ def valid_url(url):
 def create_link():
     try:
         body = request.get_json(silent=True)
-    except RecursionError:  # JSON me shumë nivele
+    except RecursionError:  # deeply nested JSON
         body = None
     if not isinstance(body, dict):
         return jsonify(error='Field "body" must be a JSON object'), 400
+
+    unknown = sorted(set(body) - {"url"})
+    if unknown:
+        return jsonify(error=f'Unknown field(s): {", ".join(unknown)}'), 400
 
     url = body.get("url")
     if not valid_url(url):
         return jsonify(error='Field "url" must be a valid http(s) URL'), 400
 
-    # e njëjta URL kthen të njëjtin kod
+    # the same URL returns the same code
     with connect() as db, db:
         db.execute("INSERT INTO links (code, url) VALUES (?, ?) ON CONFLICT(url) DO NOTHING",
                    (secrets.token_urlsafe(4), url))
